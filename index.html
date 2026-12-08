@@ -3,7 +3,7 @@
 <section class="files"><label>仓发表格<input id="book" type="file" accept=".xlsx"></label><label>总自寄面单<input id="pdf" type="file" accept=".pdf"></label></section>
 <button id="analyze">识别并匹配</button><p id="status" role="status"></p>
 <section id="review" hidden><h2>逐箱核对</h2><table><thead><tr><th>箱内套装</th><th>京东单号</th><th>匹配的自寄面单(可下拉修改)</th><th>校验</th></tr></thead><tbody></tbody></table>
-<p>核对后点击下载,ZIP 内含每箱的独立 PDF 和已回填的新表格。</p><button id="save">生成并下载 ZIP</button></section></main><script>!function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"function"==typeof define&&define.amd?define(["exports"],e):e((t=t||self).PDFLib={})}(this,(function(t){"use strict";
+<p>核对后点击下载,ZIP 内含每箱的独立 PDF 和已回填的新表格。</p><div id="ambigBox" hidden><p id="ambigWarn" style="background:#fef2f2;border:1px solid #dc2626;color:#b91c1c;padding:10px 14px;border-radius:8px;font-weight:600"></p><label style="display:block;margin:0 0 12px"><input id="ambigOk" type="checkbox" style="display:inline-block;margin:0 8px 0 0">我已对照菜鸟后台,逐箱核对上述同分箱的自寄单号无误</label></div><button id="save">生成并下载 ZIP</button></section></main><script>!function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"function"==typeof define&&define.amd?define(["exports"],e):e((t=t||self).PDFLib={})}(this,(function(t){"use strict";
 /*! *****************************************************************************
     Copyright (c) Microsoft Corporation. All rights reserved.
     Licensed under the Apache License, Version 2.0 (the "License"); you may not use
@@ -162,15 +162,17 @@ async function analyze(){
     const s = (wh || '').replace(/^(菜鸟|华南|华北|华东|华中|AE)+/, '');
     const m = s.match(/^([一-鿿]{2})/); return m ? m[1] : '';
   };
-  const pairs = [];
-  boxes.forEach((b, bi) => pages.forEach((l, li) => {
+  const scoreOf = (bi, li) => {
+    const b = boxes[bi], l = pages[li];
     let score = 0;
     const city = cityOf(l.wh);
     if(city && b.text.includes(city)) score += 100;
     if(l.sku !== null && l.sku === b.sku) score += 10;
     if(l.qty !== null && l.qty === b.qty) score += 1;
-    pairs.push([score, bi, li]);
-  }));
+    return score;
+  };
+  const pairs = [];
+  boxes.forEach((b, bi) => pages.forEach((l, li) => pairs.push([scoreOf(bi, li), bi, li])));
   pairs.sort((x, y) => y[0] - x[0]);
   const usedB = new Set(), usedL = new Set(), match = {};
   for(const [score, bi, li] of pairs){
@@ -178,9 +180,25 @@ async function analyze(){
     if(usedB.has(bi) || usedL.has(li)) continue;
     match[bi] = li; usedB.add(bi); usedL.add(li);
   }
-  current = { zip, doc, sheetPath, boxes, pages, match, bytes, bookName: book.name };
+  // ---------- 歧义检测: 对同一张面单得分并列最高的箱互为"同分箱", 面单内容完全相同, 无法自动区分 ----------
+  const parent = boxes.map((_, i) => i);
+  const find = x => parent[x] === x ? x : (parent[x] = find(parent[x]));
+  pages.forEach((l, li) => {
+    let best = 0;
+    const ss = boxes.map((_, bi) => { const s = scoreOf(bi, li); if(s > best) best = s; return s });
+    if(best < 10) return;
+    const top = ss.flatMap((s, bi) => s === best ? [bi] : []);
+    for(let i = 1; i < top.length; i++) parent[find(top[0])] = find(top[i]);
+  });
+  const groupMap = {};
+  boxes.forEach((_, bi) => { const r = find(bi); (groupMap[r] = groupMap[r] || []).push(bi) });
+  const ambigGroups = Object.values(groupMap).filter(g => g.length > 1);
+  const ambigOf = {};
+  for(const g of ambigGroups) for(const bi of g) ambigOf[bi] = g;
+  current = { zip, doc, sheetPath, boxes, pages, match, bytes, bookName: book.name, ambigGroups, ambigOf };
   renderReview();
-  status.textContent = '已匹配 ' + Object.keys(match).length + ' / ' + boxes.length + ' 箱,请核对后下载。';
+  status.textContent = '已匹配 ' + Object.keys(match).length + ' / ' + boxes.length + ' 箱' +
+    (ambigGroups.length ? ',其中 ' + ambigGroups.length + ' 组同分箱无法自动区分,请人工核对!' : ',请核对后下载。');
 }
 
 function labelOf(l){
@@ -189,7 +207,7 @@ function labelOf(l){
 }
 
 function renderReview(){
-  const { boxes, pages, match } = current;
+  const { boxes, pages, match, ambigOf, ambigGroups } = current;
   tbody.innerHTML = '';
   boxes.forEach((b, bi) => {
     const tr = document.createElement('tr');
@@ -199,6 +217,11 @@ function renderReview(){
     else {
       if(l.sku !== null && l.sku !== b.sku) warns.push('SKU数不符(表' + b.sku + '/单' + l.sku + ')');
       if(l.qty !== null && l.qty !== b.qty) warns.push('件数不符(表' + b.qty + '/单' + l.qty + ')');
+    }
+    if(ambigOf[bi]){
+      warns.push('🚨 与 ' + ambigOf[bi].filter(x => x !== bi).map(x => boxes[x].name).join('、') +
+        ' 同仓同规格,面单内容完全相同无法区分,当前为按顺序暂分,务必人工核对!');
+      tr.style.background = '#fef2f2';
     }
     const sel = document.createElement('select');
     for(const [li, p] of pages.entries()){
@@ -211,10 +234,20 @@ function renderReview(){
       '<td>' + (b.jd || '-') + '</td>';
     const tdSel = document.createElement('td'); tdSel.appendChild(sel); tr.appendChild(tdSel);
     const tdW = document.createElement('td'); tdW.textContent = warns.join('; ') || 'OK';
-    if(warns.length) tdW.style.color = '#b45309';
+    if(warns.length) tdW.style.color = ambigOf[bi] ? '#b91c1c' : '#b45309';
     tr.appendChild(tdW);
     tbody.appendChild(tr);
   });
+  if(ambigGroups.length){
+    el('ambigWarn').textContent = '🚨 ' + ambigGroups.map(g => g.map(bi => boxes[bi].name).join('、')).join('；') +
+      ' —— 同仓同规格,面单内容完全相同,工具无法自动区分!单号是[按页面顺序暂分]的,很可能张冠李戴。请对照菜鸟后台每箱绑定的自寄单号逐箱核对(不对就用下拉框改正),全部确认后再下载。';
+    el('ambigBox').hidden = false;
+    el('ambigOk').checked = false;
+    el('save').disabled = true;
+  } else {
+    el('ambigBox').hidden = true;
+    el('save').disabled = false;
+  }
   review.hidden = false;
 }
 
@@ -223,6 +256,7 @@ async function finish(){
   const selects = [...tbody.querySelectorAll('select')];
   const chosen = selects.map(s => +s.value);
   requireOK(new Set(chosen).size === chosen.length, '有重复选择的面单,请为每箱选择不同的面单');
+  requireOK(!current.ambigGroups.length || el('ambigOk').checked, '存在同仓同规格无法自动区分的箱,请先逐箱核对并勾选确认后再下载');
   status.textContent = '正在生成…';
   const pdfDoc = await PDFLib.PDFDocument.load(bytes);
   const out = new JSZip();
@@ -286,6 +320,7 @@ async function finish(){
 
 el('analyze').onclick = () => analyze().catch(e => { status.textContent = '❌ ' + e.message; review.hidden = true });
 el('save').onclick = () => finish().catch(e => { status.textContent = '❌ ' + e.message });
-for(const input of document.querySelectorAll('input'))
+el('ambigOk').onchange = () => { el('save').disabled = !el('ambigOk').checked };
+for(const input of document.querySelectorAll('input[type=file]'))
   input.onchange = () => { review.hidden = true; current = null; status.textContent = '' };
 </script></html>
