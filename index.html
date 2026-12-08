@@ -2,7 +2,7 @@
 <p>直接从面单 PDF 文字层读取 仓库 / SKU数量 / 总件数,与表格每箱的 地址城市 + 套装数 + 套数 自动匹配,按箱拆分 PDF 并回填表格(保留彩色字体)。文件只在本机浏览器处理,不会上传到任何服务器。</p>
 <section class="files"><label>仓发表格<input id="book" type="file" accept=".xlsx"></label><label>总自寄面单<input id="pdf" type="file" accept=".pdf"></label></section>
 <button id="analyze">识别并匹配</button><p id="status" role="status"></p>
-<section id="review" hidden><h2>逐箱核对</h2><table><thead><tr><th>箱内套装</th><th>京东单号</th><th>匹配的自寄面单(可下拉修改)</th><th>校验</th></tr></thead><tbody></tbody></table>
+<section id="review" hidden><h2>逐箱核对</h2><table><thead><tr><th>箱内套装</th><th>京东单号</th><th>匹配的自寄面单(可下拉修改)</th><th>校验</th></tr></thead><tbody></tbody></table><details id="verifyBox" open style="margin:14px 0"><summary style="font-weight:600;cursor:pointer">🔍 后台核实(同分箱必做,分错的自动纠正)</summary><p style="margin:8px 0">在卖家中心「发货单管理」列表页 <b>全选(⌘A)并复制(⌘C)</b>,粘贴到下面框里,点「核实并自动纠正」。工具会按 快递单号↔自寄单号 的真实绑定逐箱比对,分错的自动改正。</p><textarea id="bindText" rows="4" style="width:100%;font:13px/1.5 monospace;box-sizing:border-box" placeholder="把后台「发货单管理」页面整页复制的内容粘贴到这里"></textarea><div style="margin-top:8px"><button id="verify" type="button">核实并自动纠正</button></div><p id="verifyResult" style="white-space:pre-line"></p></details>
 <p>核对后点击下载,ZIP 内含每箱的独立 PDF 和已回填的新表格。</p><div id="ambigBox" hidden><p id="ambigWarn" style="background:#fef2f2;border:1px solid #dc2626;color:#b91c1c;padding:10px 14px;border-radius:8px;font-weight:600"></p><label style="display:block;margin:0 0 12px"><input id="ambigOk" type="checkbox" style="display:inline-block;margin:0 8px 0 0">我已对照菜鸟后台,逐箱核对上述同分箱的自寄单号无误</label></div><button id="save">生成并下载 ZIP</button></section></main><script>!function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"function"==typeof define&&define.amd?define(["exports"],e):e((t=t||self).PDFLib={})}(this,(function(t){"use strict";
 /*! *****************************************************************************
     Copyright (c) Microsoft Corporation. All rights reserved.
@@ -197,8 +197,9 @@ async function analyze(){
   for(const g of ambigGroups) for(const bi of g) ambigOf[bi] = g;
   current = { zip, doc, sheetPath, boxes, pages, match, bytes, bookName: book.name, ambigGroups, ambigOf };
   renderReview();
+  el('bindText').value = ''; el('verifyResult').textContent = '';
   status.textContent = '已匹配 ' + Object.keys(match).length + ' / ' + boxes.length + ' 箱' +
-    (ambigGroups.length ? ',其中 ' + ambigGroups.length + ' 组同分箱无法自动区分,请人工核对!' : ',请核对后下载。');
+    (ambigGroups.length ? ',其中 ' + ambigGroups.length + ' 组同分箱无法自动区分,请用下方「后台核实」自动比对!' : ',请核对后下载。');
 }
 
 function labelOf(l){
@@ -218,11 +219,19 @@ function renderReview(){
       if(l.sku !== null && l.sku !== b.sku) warns.push('SKU数不符(表' + b.sku + '/单' + l.sku + ')');
       if(l.qty !== null && l.qty !== b.qty) warns.push('件数不符(表' + b.qty + '/单' + l.qty + ')');
     }
+    const vNote = current.verifyNote ? current.verifyNote[bi] : null;
+    const verified = !!vNote && (vNote.startsWith('✅') || vNote.startsWith('🔧'));
     if(ambigOf[bi]){
-      warns.push('🚨 与 ' + ambigOf[bi].filter(x => x !== bi).map(x => boxes[x].name).join('、') +
-        ' 同仓同规格,面单内容完全相同无法区分,当前为按顺序暂分,务必人工核对!');
-      tr.style.background = '#fef2f2';
+      if(verified){
+        warns.push('同分箱,已后台核实');
+        tr.style.background = '#f0fdf4';
+      } else {
+        warns.push('🚨 与 ' + ambigOf[bi].filter(x => x !== bi).map(x => boxes[x].name).join('、') +
+          ' 同仓同规格,面单内容完全相同无法区分,当前为按顺序暂分,务必人工核对或用下方「后台核实」自动比对!');
+        tr.style.background = '#fef2f2';
+      }
     }
+    if(vNote) warns.push(vNote);
     const sel = document.createElement('select');
     for(const [li, p] of pages.entries()){
       const op = document.createElement('option');
@@ -230,6 +239,7 @@ function renderReview(){
       sel.appendChild(op);
     }
     if(l) sel.value = match[bi];
+    sel.onchange = () => { if(current.verifyNote && Object.keys(current.verifyNote).length){ current.verifyNote = {}; renderReview() } };
     tr.innerHTML = '<td>' + b.name + '<br><small>' + b.sku + '个套装 / 共' + b.qty + '套</small></td>' +
       '<td>' + (b.jd || '-') + '</td>';
     const tdSel = document.createElement('td'); tdSel.appendChild(sel); tr.appendChild(tdSel);
@@ -239,11 +249,20 @@ function renderReview(){
     tbody.appendChild(tr);
   });
   if(ambigGroups.length){
-    el('ambigWarn').textContent = '🚨 ' + ambigGroups.map(g => g.map(bi => boxes[bi].name).join('、')).join('；') +
-      ' —— 同仓同规格,面单内容完全相同,工具无法自动区分!单号是[按页面顺序暂分]的,很可能张冠李戴。请对照菜鸟后台每箱绑定的自寄单号逐箱核对(不对就用下拉框改正),全部确认后再下载。';
-    el('ambigBox').hidden = false;
-    el('ambigOk').checked = false;
-    el('save').disabled = true;
+    const allVerified = ambigGroups.every(g => g.every(bi => {
+      const n = current.verifyNote && current.verifyNote[bi];
+      return !!n && (n.startsWith('✅') || n.startsWith('🔧'));
+    }));
+    if(allVerified){
+      el('ambigBox').hidden = true;
+      el('save').disabled = false;
+    } else {
+      el('ambigWarn').textContent = '🚨 ' + ambigGroups.map(g => g.map(bi => boxes[bi].name).join('、')).join('；') +
+        ' —— 同仓同规格,面单内容完全相同,工具无法自动区分!单号是[按页面顺序暂分]的,很可能张冠李戴。用上方「后台核实」粘贴后台页面内容自动比对纠正,或对照后台逐箱手动核对(下拉框改正),确认后再下载。';
+      el('ambigBox').hidden = false;
+      el('ambigOk').checked = false;
+      el('save').disabled = true;
+    }
   } else {
     el('ambigBox').hidden = true;
     el('save').disabled = false;
@@ -321,6 +340,46 @@ async function finish(){
 el('analyze').onclick = () => analyze().catch(e => { status.textContent = '❌ ' + e.message; review.hidden = true });
 el('save').onclick = () => finish().catch(e => { status.textContent = '❌ ' + e.message });
 el('ambigOk').onchange = () => { el('save').disabled = !el('ambigOk').checked };
+el('verify').onclick = () => {
+  try {
+    requireOK(current, '请先点击「识别并匹配」');
+    const { boxes, pages, match } = current;
+    const text = el('bindText').value;
+    requireOK(text.trim(), '请先粘贴后台「发货单管理」页面复制的内容');
+    // 按出现顺序扫描: 自寄单号绑定到它前面最近的快递单号(后台每行都是 快递单号在上、自寄单号在下)
+    const bind = {}; let lastJd = null; let m;
+    const re = /JD[A-Z]*\d{8,}|SDO\d{15}/g;
+    while((m = re.exec(text))){
+      if(m[0][0] === 'S'){ if(lastJd) bind[lastJd] = m[0] }
+      else lastJd = m[0];
+    }
+    requireOK(Object.keys(bind).length, '没有识别到 快递单号↔自寄单号 绑定,请确认复制的是「发货单管理」列表页(要能看到快递单号和自寄单号)');
+    const sdoToPage = {};
+    pages.forEach((p, li) => sdoToPage[p.sdo] = li);
+    current.verifyNote = {};
+    let fixed = 0, same = 0; const missBind = [], missLabel = [];
+    boxes.forEach((b, bi) => {
+      const truth = bind[b.jd];
+      if(!truth){ missBind.push(b.name); return }
+      if(sdoToPage[truth] === undefined){ missLabel.push(b.name + '→' + truth); return }
+      const old = match[bi] !== undefined ? pages[match[bi]].sdo : null;
+      if(old !== truth){
+        match[bi] = sdoToPage[truth]; fixed++;
+        current.verifyNote[bi] = '🔧 已按后台纠正: ' + (old || '未匹配') + ' → ' + truth;
+      } else {
+        same++;
+        current.verifyNote[bi] = '✅ 后台核实一致(' + truth + ')';
+      }
+    });
+    renderReview();
+    const allVerified = boxes.every((b, bi) => current.verifyNote[bi]);
+    let msg = '核实完成:一致 ' + same + ' 箱,自动纠正 ' + fixed + ' 箱';
+    if(missBind.length) msg += '\n⚠️ 粘贴内容里没找到这些箱的快递单号: ' + missBind.join('、') + '(内容可能不完整,请在后台页面滚动加载后重新全选复制)';
+    if(missLabel.length) msg += '\n⚠️ 后台绑定的单号在面单PDF里不存在: ' + missLabel.join('、');
+    if(allVerified) msg += '\n✅ 全部箱已通过后台核实,可以直接下载';
+    el('verifyResult').textContent = msg;
+  } catch(e){ el('verifyResult').textContent = '❌ ' + e.message }
+};
 for(const input of document.querySelectorAll('input[type=file]'))
   input.onchange = () => { review.hidden = true; current = null; status.textContent = '' };
 </script></html>
