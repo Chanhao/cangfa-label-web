@@ -1,9 +1,9 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>仓发面单助手</title><style>*{box-sizing:border-box}body{background:#f2f5f5;color:#183832;font:16px/1.6 "PingFang SC",sans-serif;margin:0}main{max-width:990px;margin:60px auto;padding:0 24px}h1{font-size:34px;margin:0}p{color:#526760}section{background:white;padding:24px;border-radius:14px;margin:20px 0;border:1px solid #dce7e3}.files{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}label{font-weight:600}input{display:block;margin-top:10px;max-width:100%}button{background:#12644e;color:white;border:0;padding:10px 22px;border-radius:7px;font:inherit;cursor:pointer}button:disabled{opacity:.5}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:9px;border-bottom:1px solid #dde7e1}select{font:inherit;max-width:100%}#status{white-space:pre-line}section{overflow:auto}small{display:block;color:#91600e}</style><main><h1>仓发面单助手 <small style="font-size:15px;color:#12644e">网页版</small></h1>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>仓发面单助手</title><style>*{box-sizing:border-box}body{background:#f2f5f5;color:#183832;font:16px/1.6 "PingFang SC",sans-serif;margin:0}main{max-width:990px;margin:60px auto;padding:0 24px}h1{font-size:34px;margin:0}p{color:#526760}section{background:white;padding:24px;border-radius:14px;margin:20px 0;border:1px solid #dce7e3}.files{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}label{font-weight:600}input{display:block;margin-top:10px;max-width:100%}button{background:#12644e;color:white;border:0;padding:10px 22px;border-radius:7px;font:inherit;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}#saveHint{font-size:14px;margin:8px 0 0;white-space:pre-line}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:9px;border-bottom:1px solid #dde7e1}select{font:inherit;max-width:100%}#status{white-space:pre-line}section{overflow:auto}small{display:block;color:#91600e}</style><main><h1>仓发面单助手 <small style="font-size:15px;color:#12644e">网页版</small></h1>
 <p>直接从面单 PDF 文字层读取 仓库 / SKU数量 / 总件数,与表格每箱的 地址城市 + 套装数 + 套数 自动匹配,按箱拆分 PDF 并回填表格(保留彩色字体)。文件只在本机浏览器处理,不会上传到任何服务器。</p>
 <section class="files"><label>仓发表格<input id="book" type="file" accept=".xlsx"></label><label>总自寄面单<input id="pdf" type="file" accept=".pdf"></label></section>
 <button id="analyze">识别并匹配</button><p id="status" role="status"></p>
 <section id="review" hidden><h2>逐箱核对</h2><table><thead><tr><th>箱内套装</th><th>京东单号</th><th>匹配的自寄面单(可下拉修改)</th><th>校验</th></tr></thead><tbody></tbody></table><details id="verifyBox" open style="margin:14px 0"><summary style="font-weight:600;cursor:pointer">🔍 后台核实(同分箱必做,分错的自动纠正)</summary><p style="margin:8px 0">在卖家中心「发货单管理」列表页 <b>全选(⌘A)并复制(⌘C)</b>,粘贴到下面框里,点「核实并自动纠正」。工具会按 快递单号↔自寄单号 的真实绑定逐箱比对,分错的自动改正。</p><textarea id="bindText" rows="4" style="width:100%;font:13px/1.5 monospace;box-sizing:border-box" placeholder="把后台「发货单管理」页面整页复制的内容粘贴到这里"></textarea><div style="margin-top:8px"><button id="verify" type="button">核实并自动纠正</button></div><p id="verifyResult" style="white-space:pre-line"></p></details>
-<p>核对后点击下载,ZIP 内含每箱的独立 PDF 和已回填的新表格。</p><div id="ambigBox" hidden><p id="ambigWarn" style="background:#fef2f2;border:1px solid #dc2626;color:#b91c1c;padding:10px 14px;border-radius:8px;font-weight:600"></p><label style="display:block;margin:0 0 12px"><input id="ambigOk" type="checkbox" style="display:inline-block;margin:0 8px 0 0">我已对照菜鸟后台,逐箱核对上述同分箱的自寄单号无误</label></div><button id="save">生成并下载 ZIP</button></section></main><script>!function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"function"==typeof define&&define.amd?define(["exports"],e):e((t=t||self).PDFLib={})}(this,(function(t){"use strict";
+<p>核对后点击下载,ZIP 内含每箱的独立 PDF 和已回填的新表格。</p><div id="ambigBox" hidden><p id="ambigWarn" style="background:#fef2f2;border:1px solid #dc2626;color:#b91c1c;padding:10px 14px;border-radius:8px;font-weight:600"></p><label style="display:block;margin:0 0 12px"><input id="ambigOk" type="checkbox" style="display:inline-block;margin:0 8px 0 0">我已对照菜鸟后台,逐箱核对上述同分箱的自寄单号无误</label></div><div id="saveWrap" style="display:inline-block"><button id="save">生成并下载 ZIP</button></div><p id="saveHint" role="status"></p></section></main><script>!function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"function"==typeof define&&define.amd?define(["exports"],e):e((t=t||self).PDFLib={})}(this,(function(t){"use strict";
 /*! *****************************************************************************
     Copyright (c) Microsoft Corporation. All rights reserved.
     Licensed under the Apache License, Version 2.0 (the "License"); you may not use
@@ -256,16 +256,21 @@ function renderReview(){
     if(allVerified){
       el('ambigBox').hidden = true;
       el('save').disabled = false;
+      el('saveHint').style.color = '#12644e';
+      el('saveHint').textContent = '✅ 同分箱已全部核实通过,可以下载';
     } else {
       el('ambigWarn').textContent = '🚨 ' + ambigGroups.map(g => g.map(bi => boxes[bi].name).join('、')).join('；') +
         ' —— 同仓同规格,面单内容完全相同,工具无法自动区分!单号是[按页面顺序暂分]的,很可能张冠李戴。用上方「后台核实」粘贴后台页面内容自动比对纠正,或对照后台逐箱手动核对(下拉框改正),确认后再下载。';
       el('ambigBox').hidden = false;
       el('ambigOk').checked = false;
       el('save').disabled = true;
+      el('saveHint').style.color = '#b45309';
+      el('saveHint').textContent = '🔒 下载已锁定：存在同分箱未核对，请先完成上方「后台核实」，或勾选上方确认框';
     }
   } else {
     el('ambigBox').hidden = true;
     el('save').disabled = false;
+    el('saveHint').textContent = '';
   }
   review.hidden = false;
 }
@@ -338,8 +343,31 @@ async function finish(){
 }
 
 el('analyze').onclick = () => analyze().catch(e => { status.textContent = '❌ ' + e.message; review.hidden = true });
-el('save').onclick = () => finish().catch(e => { status.textContent = '❌ ' + e.message });
-el('ambigOk').onchange = () => { el('save').disabled = !el('ambigOk').checked };
+el('save').onclick = () => {
+  el('saveHint').textContent = '';
+  el('save').disabled = true;
+  el('save').textContent = '正在生成 ZIP…';
+  finish()
+    .then(() => { el('saveHint').style.color = '#12644e'; el('saveHint').textContent = '✅ ZIP 已生成，若未自动下载请检查浏览器下载权限'; })
+    .catch(e => {
+      status.textContent = '❌ ' + e.message;
+      el('saveHint').style.color = '#b91c1c';
+      el('saveHint').textContent = '❌ 生成失败：' + e.message;
+    })
+    .finally(() => { el('save').disabled = false; el('save').textContent = '生成并下载 ZIP'; });
+};
+el('saveWrap').addEventListener('click', () => {
+  if(el('save').disabled && !review.hidden){
+    el('saveHint').style.color = '#b91c1c';
+    el('saveHint').textContent = '⚠️ 下载未解锁：同仓同规格的同分箱面单无法自动区分。请先在上方「后台核实」粘贴后台内容并点「核实并自动纠正」（全部通过后自动解锁），或勾选上方确认框。';
+    el('saveHint').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}, true);
+el('ambigOk').onchange = () => {
+  el('save').disabled = !el('ambigOk').checked;
+  el('saveHint').style.color = '#b45309';
+  el('saveHint').textContent = el('ambigOk').checked ? '' : '🔒 下载已锁定：请勾选确认框，或完成上方「后台核实」';
+};
 el('verify').onclick = () => {
   try {
     requireOK(current, '请先点击「识别并匹配」');
@@ -381,5 +409,5 @@ el('verify').onclick = () => {
   } catch(e){ el('verifyResult').textContent = '❌ ' + e.message }
 };
 for(const input of document.querySelectorAll('input[type=file]'))
-  input.onchange = () => { review.hidden = true; current = null; status.textContent = '' };
+  input.onchange = () => { review.hidden = true; current = null; status.textContent = ''; el('saveHint').textContent = '' };
 </script></html>
