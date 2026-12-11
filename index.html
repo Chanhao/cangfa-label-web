@@ -280,7 +280,11 @@ async function finish(){
   const selects = [...tbody.querySelectorAll('select')];
   const chosen = selects.map(s => +s.value);
   requireOK(new Set(chosen).size === chosen.length, '有重复选择的面单,请为每箱选择不同的面单');
-  requireOK(!current.ambigGroups.length || el('ambigOk').checked, '存在同仓同规格无法自动区分的箱,请先逐箱核对并勾选确认后再下载');
+  const verifiedAll = !current.ambigGroups.length || current.ambigGroups.every(g => g.every(bi => {
+    const n = current.verifyNote && current.verifyNote[bi];
+    return !!n && (n.startsWith('✅') || n.startsWith('🔧'));
+  }));
+  requireOK(verifiedAll || el('ambigOk').checked, '存在同仓同规格无法自动区分的箱,请先完成「后台核实」或勾选确认后再下载');
   status.textContent = '正在生成…';
   const pdfDoc = await PDFLib.PDFDocument.load(bytes);
   const out = new JSZip();
